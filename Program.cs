@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -15,60 +14,57 @@ namespace ImageAudioToVideo
     public class MediaInfo
     {
         public string FilePath { get; set; }
-        public double DurationSeconds { get; set; }
-        public bool HasVideo { get; set; }
-        public string VideoCodec { get; set; }
-        public string PixelFormat { get; set; }
+        public double Duration { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
+        public string VideoCodec { get; set; }
+        public string PixelFormat { get; set; }
         public double Fps { get; set; }
         public bool HasAudio { get; set; }
         public string AudioCodec { get; set; }
         public int SampleRate { get; set; }
-        public string ChannelLayout { get; set; }
+        public string Channels { get; set; }
     }
 
     public class MainForm : Form
     {
         private TabControl tabControl;
-        private TabPage tabCreate, tabMerge;
 
-        // Tab 1 Controls (สร้างวิดีโอ ภาพ + เสียง)
+        // Tab 1 Controls: สร้างวิดีโอ (ภาพ + เสียง)
         private TextBox txtImage, txtAudio, txtOutput;
         private Button btnImage, btnAudio, btnOutput, btnConvert, btnClear;
-        private ComboBox cmbScale;
-        private ProgressBar pbConvert;
+        private ComboBox cmbScale, cmbFps;
         private Label lblStatus, lblPreviewHint;
+        private ProgressBar progressBarCreate;
         private PictureBox picPreview;
         private bool isCustomOutput = false;
 
-        // Tab 2 Controls (รวมไฟล์วิดีโอ)
+        // Tab 2 Controls: รวมไฟล์วิดีโอ (Merge Videos)
         private ListBox lstMergeFiles;
-        private Button btnAddVideos, btnRemoveVideo, btnMoveUp, btnMoveDown, btnClearVideos;
-        private Button btnMergeOutput, btnMerge, btnMergeClear;
-        private ComboBox cmbMergeScale;
+        private Button btnAddMerge, btnRemoveMerge, btnMoveUp, btnMoveDown, btnClearMerge, btnMerge, btnMergeOutput;
+        private ComboBox cmbMergeScale, cmbMergeFps;
         private TextBox txtMergeOutput;
-        private ProgressBar pbMerge;
         private Label lblMergeStatus;
+        private ProgressBar progressBarMerge;
         private bool isCustomMergeOutput = false;
 
         private readonly string[] imageExts = { ".jpg", ".jpeg", ".png", ".bmp" };
         private readonly string[] audioExts = { ".mp3", ".wav", ".m4a", ".aac" };
-        private readonly string[] videoExts = { ".mp4", ".mkv", ".avi", ".mov", ".webm" };
+        private readonly string[] videoExts = { ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".flv", ".webm" };
 
-        // โทนสีสำหรับแยก Tab ให้ชัดเจน
-        private readonly Color tab1ActiveBg = Color.FromArgb(24, 90, 189);
-        private readonly Color tab1InactiveBg = Color.FromArgb(215, 232, 255);
-        private readonly Color tab1PageBg = Color.FromArgb(242, 247, 255);
+        // ชุดสีสำหรับแยกแต่ละ Tab ให้ชัดเจน
+        private readonly Color tab1ActiveColor = Color.FromArgb(0, 102, 204);     // สีน้ำเงินเข้ม
+        private readonly Color tab1InactiveColor = Color.FromArgb(204, 229, 255); // สีฟ้าอ่อน
+        private readonly Color tab1BgColor = Color.FromArgb(242, 248, 255);       // สีพื้นหลังฟ้าจางๆ
 
-        private readonly Color tab2ActiveBg = Color.FromArgb(24, 135, 78);
-        private readonly Color tab2InactiveBg = Color.FromArgb(215, 245, 228);
-        private readonly Color tab2PageBg = Color.FromArgb(242, 253, 246);
+        private readonly Color tab2ActiveColor = Color.FromArgb(30, 130, 76);     // สีเขียวเข้ม
+        private readonly Color tab2InactiveColor = Color.FromArgb(200, 240, 215); // สีเขียวอ่อน
+        private readonly Color tab2BgColor = Color.FromArgb(242, 252, 246);       // สีพื้นหลังเขียวจางๆ
 
         public MainForm()
         {
-            this.Text = "Video Creator & Merger (FFmpeg)";
-            this.Size = new Size(1080, 580);
+            this.Text = "MakeVideoApp - สร้างและรวมไฟล์วิดีโอ (FFmpeg)";
+            this.Size = new Size(1080, 620);
             this.Font = new Font("Segoe UI", 13F, FontStyle.Regular);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
@@ -77,34 +73,32 @@ namespace ImageAudioToVideo
             tabControl = new TabControl()
             {
                 Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 13F, FontStyle.Bold),
                 DrawMode = TabDrawMode.OwnerDrawFixed,
                 SizeMode = TabSizeMode.Fixed,
-                ItemSize = new Size(310, 44),
-                Font = new Font("Segoe UI", 13F, FontStyle.Bold)
+                ItemSize = new Size(340, 46),
+                Padding = new Point(15, 6)
             };
             tabControl.DrawItem += TabControl_DrawItem;
 
-            tabCreate = new TabPage("1. สร้างวิดีโอ (ภาพ + เสียง)")
+            TabPage tabCreate = new TabPage("  1. สร้างวิดีโอ (ภาพ + เสียง)  ")
             {
-                BackColor = tab1PageBg,
-                AllowDrop = true
+                BackColor = tab1BgColor,
+                Font = new Font("Segoe UI", 13F, FontStyle.Regular)
             };
-            tabCreate.DragEnter += TabCreate_DragEnter;
-            tabCreate.DragDrop += TabCreate_DragDrop;
 
-            tabMerge = new TabPage("2. รวมไฟล์วิดีโอ (Merge Videos)")
+            TabPage tabMerge = new TabPage("  2. รวมไฟล์วิดีโอ (Merge)  ")
             {
-                BackColor = tab2PageBg,
-                AllowDrop = true
+                BackColor = tab2BgColor,
+                Font = new Font("Segoe UI", 13F, FontStyle.Regular)
             };
-            tabMerge.DragEnter += TabMerge_DragEnter;
-            tabMerge.DragDrop += TabMerge_DragDrop;
 
-            InitTabCreate();
-            InitTabMerge();
+            InitializeCreateTab(tabCreate);
+            InitializeMergeTab(tabMerge);
 
             tabControl.TabPages.Add(tabCreate);
             tabControl.TabPages.Add(tabMerge);
+
             this.Controls.Add(tabControl);
         }
 
@@ -118,13 +112,13 @@ namespace ImageAudioToVideo
 
             if (e.Index == 0)
             {
-                backColor = isSelected ? tab1ActiveBg : tab1InactiveBg;
-                textColor = isSelected ? Color.White : Color.FromArgb(15, 55, 120);
+                backColor = isSelected ? tab1ActiveColor : tab1InactiveColor;
+                textColor = isSelected ? Color.White : Color.FromArgb(0, 60, 130);
             }
             else
             {
-                backColor = isSelected ? tab2ActiveBg : tab2InactiveBg;
-                textColor = isSelected ? Color.White : Color.FromArgb(15, 85, 48);
+                backColor = isSelected ? tab2ActiveColor : tab2InactiveColor;
+                textColor = isSelected ? Color.White : Color.FromArgb(15, 80, 45);
             }
 
             using (SolidBrush bgBrush = new SolidBrush(backColor))
@@ -134,10 +128,10 @@ namespace ImageAudioToVideo
 
             if (isSelected)
             {
-                Rectangle accentRect = new Rectangle(e.Bounds.Left, e.Bounds.Bottom - 5, e.Bounds.Width, 5);
-                using (SolidBrush accentBrush = new SolidBrush(Color.Gold))
+                Rectangle barRect = new Rectangle(e.Bounds.Left, e.Bounds.Bottom - 5, e.Bounds.Width, 5);
+                using (SolidBrush barBrush = new SolidBrush(Color.Gold))
                 {
-                    e.Graphics.FillRectangle(accentBrush, accentRect);
+                    e.Graphics.FillRectangle(barBrush, barRect);
                 }
             }
 
@@ -151,36 +145,42 @@ namespace ImageAudioToVideo
             );
         }
 
-        // ==========================================
-        // TAB 1: สร้างวิดีโอจากภาพนิ่ง + ไฟล์เสียง
-        // ==========================================
-        private void InitTabCreate()
-        {
-            Label lblImg = new Label() { Text = "ไฟล์ภาพ:", Location = new Point(25, 28), AutoSize = true };
-            txtImage = new TextBox() { Location = new Point(150, 24), Width = 380, ReadOnly = true, AllowDrop = true };
-            txtImage.DragEnter += TabCreate_DragEnter;
-            txtImage.DragDrop += TabCreate_DragDrop;
+        #region Tab 1: สร้างวิดีโอ (ภาพ + เสียง)
 
-            btnImage = new Button() { Text = "เลือกภาพ...", Location = new Point(545, 21), Width = 140, Height = 38 };
+        private void InitializeCreateTab(TabPage tab)
+        {
+            tab.AllowDrop = true;
+            tab.DragEnter += CreateTab_DragEnter;
+            tab.DragDrop += CreateTab_DragDrop;
+
+            // 1. เลือกไฟล์ภาพ
+            Label lblImg = new Label() { Text = "ไฟล์ภาพ:", Location = new Point(25, 28), AutoSize = true };
+            txtImage = new TextBox() { Location = new Point(155, 24), Width = 380, ReadOnly = true, AllowDrop = true, BackColor = Color.White };
+            txtImage.DragEnter += CreateTab_DragEnter;
+            txtImage.DragDrop += CreateTab_DragDrop;
+
+            btnImage = new Button() { Text = "เลือกภาพ...", Location = new Point(550, 21), Width = 135, Height = 38, BackColor = Color.White };
             btnImage.Click += (s, e) => {
                 using (OpenFileDialog ofd = new OpenFileDialog { Filter = "Image Files|*.jpg;*.jpeg;*.png;*.bmp" })
                     if (ofd.ShowDialog() == DialogResult.OK) SetImageFile(ofd.FileName);
             };
 
-            Label lblAud = new Label() { Text = "ไฟล์เสียง:", Location = new Point(25, 84), AutoSize = true };
-            txtAudio = new TextBox() { Location = new Point(150, 80), Width = 380, ReadOnly = true, AllowDrop = true };
-            txtAudio.DragEnter += TabCreate_DragEnter;
-            txtAudio.DragDrop += TabCreate_DragDrop;
+            // 2. เลือกไฟล์เสียง
+            Label lblAud = new Label() { Text = "ไฟล์เสียง:", Location = new Point(25, 82), AutoSize = true };
+            txtAudio = new TextBox() { Location = new Point(155, 78), Width = 380, ReadOnly = true, AllowDrop = true, BackColor = Color.White };
+            txtAudio.DragEnter += CreateTab_DragEnter;
+            txtAudio.DragDrop += CreateTab_DragDrop;
 
-            btnAudio = new Button() { Text = "เลือกเสียง...", Location = new Point(545, 77), Width = 140, Height = 38 };
+            btnAudio = new Button() { Text = "เลือกเสียง...", Location = new Point(550, 75), Width = 135, Height = 38, BackColor = Color.White };
             btnAudio.Click += (s, e) => {
                 using (OpenFileDialog ofd = new OpenFileDialog { Filter = "Audio Files|*.mp3;*.wav;*.m4a;*.aac" })
                     if (ofd.ShowDialog() == DialogResult.OK) SetAudioFile(ofd.FileName);
             };
 
-            Label lblOut = new Label() { Text = "บันทึกที่:", Location = new Point(25, 140), AutoSize = true };
-            txtOutput = new TextBox() { Location = new Point(150, 136), Width = 380 };
-            btnOutput = new Button() { Text = "ปลายทาง...", Location = new Point(545, 133), Width = 140, Height = 38 };
+            // 3. เลือกไฟล์ปลายทาง
+            Label lblOut = new Label() { Text = "บันทึกที่:", Location = new Point(25, 136), AutoSize = true };
+            txtOutput = new TextBox() { Location = new Point(155, 132), Width = 380, BackColor = Color.White };
+            btnOutput = new Button() { Text = "ปลายทาง...", Location = new Point(550, 129), Width = 135, Height = 38, BackColor = Color.White };
             btnOutput.Click += (s, e) => {
                 string defaultName = string.IsNullOrWhiteSpace(txtOutput.Text) ? "vdo.mp4" : Path.GetFileName(txtOutput.Text);
                 using (SaveFileDialog sfd = new SaveFileDialog { Filter = "MP4 Video|*.mp4", FileName = defaultName })
@@ -193,12 +193,14 @@ namespace ImageAudioToVideo
                 }
             };
 
-            Label lblScale = new Label() { Text = "ความละเอียด:", Location = new Point(25, 196), AutoSize = true };
+            // 4. เลือกความละเอียด (Scale)
+            Label lblScale = new Label() { Text = "ความละเอียด:", Location = new Point(25, 190), AutoSize = true };
             cmbScale = new ComboBox()
             {
-                Location = new Point(150, 192),
+                Location = new Point(155, 186),
                 Width = 380,
-                DropDownStyle = ComboBoxStyle.DropDownList
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.White
             };
             cmbScale.Items.AddRange(new object[] {
                 "1080p (1920x1080)",
@@ -207,86 +209,108 @@ namespace ImageAudioToVideo
             });
             cmbScale.SelectedIndex = 0;
 
+            // 5. เลือกโหมด FPS
+            Label lblFps = new Label() { Text = "โหมด FPS:", Location = new Point(25, 244), AutoSize = true };
+            cmbFps = new ComboBox()
+            {
+                Location = new Point(155, 240),
+                Width = 380,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.White
+            };
+            cmbFps.Items.AddRange(new object[] {
+                "1. สำหรับ YouTube (10fps - ไฟล์เล็ก)",
+                "2. มาตรฐาน (25fps)"
+            });
+            cmbFps.SelectedIndex = 0;
+
+            // 6. ปุ่ม Convert และปุ่ม Clear
             btnConvert = new Button()
             {
                 Text = "Convert เป็นวิดีโอ MP4",
-                Location = new Point(150, 252),
+                Location = new Point(155, 300),
                 Width = 380,
                 Height = 52,
-                BackColor = tab1ActiveBg,
+                Font = new Font("Segoe UI", 15F, FontStyle.Bold),
+                BackColor = tab1ActiveColor,
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 15F, FontStyle.Bold)
+                FlatStyle = FlatStyle.Flat
             };
+            btnConvert.FlatAppearance.BorderSize = 0;
             btnConvert.Click += BtnConvert_Click;
 
             btnClear = new Button()
             {
                 Text = "ล้างค่า",
-                Location = new Point(545, 252),
-                Width = 140,
+                Location = new Point(550, 300),
+                Width = 135,
                 Height = 52,
-                Font = new Font("Segoe UI", 13F, FontStyle.Regular)
+                Font = new Font("Segoe UI", 13F, FontStyle.Regular),
+                BackColor = Color.White
             };
             btnClear.Click += BtnClear_Click;
 
-            pbConvert = new ProgressBar()
+            // 7. แถบความคืบหน้าและสถานะการทำงาน
+            progressBarCreate = new ProgressBar()
             {
-                Location = new Point(25, 328),
-                Width = 1005,
-                Height = 24,
+                Location = new Point(25, 375),
+                Size = new Size(1000, 26),
                 Minimum = 0,
                 Maximum = 100,
-                Value = 0
+                Value = 0,
+                Style = ProgressBarStyle.Continuous
             };
 
             lblStatus = new Label()
             {
                 Text = "สถานะ: พร้อมทำงาน (ลากไฟล์ภาพและเสียงมาวางได้ทันที)",
-                Location = new Point(25, 365),
+                Location = new Point(25, 412),
                 AutoSize = true,
-                ForeColor = Color.FromArgb(20, 65, 140),
-                Font = new Font("Segoe UI", 12.5F, FontStyle.Bold)
+                ForeColor = Color.FromArgb(0, 60, 130),
+                Font = new Font("Segoe UI", 13F, FontStyle.Bold)
             };
 
-            Label lblPreviewTitle = new Label() { Text = "ตัวอย่างภาพ (16:9):", Location = new Point(710, 21), AutoSize = true };
+            // กรอบแสดงภาพตัวอย่าง (Thumbnail Preview 16:9)
+            Label lblPreviewTitle = new Label() { Text = "ตัวอย่างภาพ (16:9):", Location = new Point(705, 24), AutoSize = true };
 
             picPreview = new PictureBox()
             {
-                Location = new Point(710, 56),
+                Location = new Point(705, 58),
                 Size = new Size(320, 180),
                 BackColor = Color.Black,
                 BorderStyle = BorderStyle.FixedSingle,
                 SizeMode = PictureBoxSizeMode.Zoom,
                 AllowDrop = true
             };
-            picPreview.DragEnter += TabCreate_DragEnter;
-            picPreview.DragDrop += TabCreate_DragDrop;
+            picPreview.DragEnter += CreateTab_DragEnter;
+            picPreview.DragDrop += CreateTab_DragDrop;
 
             lblPreviewHint = new Label()
             {
                 Text = "ยังไม่ได้เลือกภาพ\n(ลากภาพมาวางที่นี่ได้)",
                 ForeColor = Color.LightGray,
                 BackColor = Color.Black,
-                Font = new Font("Segoe UI", 11.5F, FontStyle.Regular),
+                Font = new Font("Segoe UI", 12F, FontStyle.Regular),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Size = new Size(310, 60),
-                Location = new Point(715, 116)
+                Location = new Point(710, 118)
             };
             lblPreviewHint.Click += (s, e) => btnImage.PerformClick();
 
-            tabCreate.Controls.AddRange(new Control[] {
+            tab.Controls.AddRange(new Control[] {
                 lblImg, txtImage, btnImage,
                 lblAud, txtAudio, btnAudio,
                 lblOut, txtOutput, btnOutput,
                 lblScale, cmbScale,
-                btnConvert, btnClear, pbConvert, lblStatus,
+                lblFps, cmbFps,
+                btnConvert, btnClear,
+                progressBarCreate, lblStatus,
                 lblPreviewTitle, picPreview, lblPreviewHint
             });
             lblPreviewHint.BringToFront();
         }
 
-        private void TabCreate_DragEnter(object sender, DragEventArgs e)
+        private void CreateTab_DragEnter(object sender, DragEventArgs e)
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
@@ -294,7 +318,7 @@ namespace ImageAudioToVideo
                 e.Effect = DragDropEffects.None;
         }
 
-        private void TabCreate_DragDrop(object sender, DragEventArgs e)
+        private void CreateTab_DragDrop(object sender, DragEventArgs e)
         {
             string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
             if (files == null || files.Length == 0) return;
@@ -303,9 +327,13 @@ namespace ImageAudioToVideo
             {
                 string ext = Path.GetExtension(file).ToLowerInvariant();
                 if (imageExts.Contains(ext))
+                {
                     SetImageFile(file);
+                }
                 else if (audioExts.Contains(ext))
+                {
                     SetAudioFile(file);
+                }
             }
         }
 
@@ -318,7 +346,9 @@ namespace ImageAudioToVideo
                 {
                     Image img = Image.FromStream(ms);
                     if (picPreview.Image != null)
+                    {
                         picPreview.Image.Dispose();
+                    }
                     picPreview.Image = new Bitmap(img);
                 }
 
@@ -326,7 +356,9 @@ namespace ImageAudioToVideo
                 txtImage.Text = filePath;
 
                 if (!isCustomOutput && string.IsNullOrWhiteSpace(txtAudio.Text))
+                {
                     txtOutput.Text = Path.ChangeExtension(filePath, ".mp4");
+                }
             }
             catch (Exception ex)
             {
@@ -338,7 +370,9 @@ namespace ImageAudioToVideo
         {
             txtAudio.Text = filePath;
             if (!isCustomOutput)
+            {
                 txtOutput.Text = Path.ChangeExtension(filePath, ".mp4");
+            }
         }
 
         private void BtnClear_Click(object sender, EventArgs e)
@@ -347,8 +381,9 @@ namespace ImageAudioToVideo
             txtAudio.Clear();
             txtOutput.Clear();
             cmbScale.SelectedIndex = 0;
+            cmbFps.SelectedIndex = 0;
             isCustomOutput = false;
-            pbConvert.Value = 0;
+            progressBarCreate.Value = 0;
 
             if (picPreview.Image != null)
             {
@@ -358,7 +393,7 @@ namespace ImageAudioToVideo
             lblPreviewHint.Visible = true;
 
             lblStatus.Text = "สถานะ: ล้างค่าเรียบร้อย พร้อมเริ่มงานใหม่";
-            lblStatus.ForeColor = Color.FromArgb(20, 65, 140);
+            lblStatus.ForeColor = Color.FromArgb(0, 60, 130);
         }
 
         private async void BtnConvert_Click(object sender, EventArgs e)
@@ -374,53 +409,60 @@ namespace ImageAudioToVideo
             int width = 1920, height = 1080;
             switch (cmbScale.SelectedIndex)
             {
-                case 1: width = 1280; height = 720; break;
-                case 2: width = 854; height = 480; break;
+                case 1:
+                    width = 1280;
+                    height = 720;
+                    break;
+                case 2:
+                    width = 854;
+                    height = 480;
+                    break;
             }
 
+            int fps = (cmbFps.SelectedIndex == 1) ? 25 : 10;
+
             string vfFilter = $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black";
+
             string audioExt = Path.GetExtension(txtAudio.Text).ToLowerInvariant();
             string audioOption = (audioExt == ".mp3" || audioExt == ".m4a" || audioExt == ".aac")
                 ? "-c:a copy"
                 : "-c:a aac -b:a 192k";
 
-            string args = string.Format(
-                "-y -loop 1 -framerate 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -preset superfast -tune stillimage -crf 28 -vf \"{2}\" -r 25 -g 25 {3} -pix_fmt yuv420p -shortest \"{4}\"",
-                txtImage.Text, txtAudio.Text, vfFilter, audioOption, txtOutput.Text);
+            string args = string.Format("-y -loop 1 -framerate 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -preset superfast -tune stillimage -vf \"{2}\" -r {3} -g {3} -crf 28 {4} -pix_fmt yuv420p -movflags +faststart -shortest \"{5}\"",
+                txtImage.Text, txtAudio.Text, vfFilter, fps, audioOption, txtOutput.Text);
 
-            SetTab1Enabled(false);
-            pbConvert.Value = 0;
+            SetCreateControlsEnabled(false);
+            progressBarCreate.Value = 0;
             lblStatus.Text = "สถานะ: กำลังตรวจสอบความยาวไฟล์เสียง...";
             lblStatus.ForeColor = Color.Blue;
 
             try
             {
                 MediaInfo audioInfo = await Task.Run(() => ProbeMediaInfo(ffmpegPath, txtAudio.Text));
-                double totalSeconds = audioInfo.DurationSeconds;
+                double totalDuration = audioInfo.Duration;
 
-                lblStatus.Text = "สถานะ: กำลังแปลงไฟล์ 0%...";
+                lblStatus.Text = $"สถานะ: กำลังแปลงไฟล์ ({fps}fps)... 0%";
 
-                int exitCode = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, args, totalSeconds, (percent, currentSec) =>
+                int exitCode = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, args, totalDuration, (percent, currentSec) =>
                 {
                     this.Invoke((Action)(() =>
                     {
-                        pbConvert.Value = percent;
-                        if (totalSeconds > 0)
-                            lblStatus.Text = $"สถานะ: กำลังแปลงไฟล์ {percent}% ({FormatDuration(currentSec)} / {FormatDuration(totalSeconds)})";
-                        else
-                            lblStatus.Text = $"สถานะ: กำลังแปลงไฟล์ ({FormatDuration(currentSec)})...";
+                        progressBarCreate.Value = percent;
+                        lblStatus.Text = $"สถานะ: กำลังแปลงไฟล์ ({fps}fps) {percent}% ({FormatTime(currentSec)} / {FormatTime(totalDuration)})";
                     }));
                 }));
 
                 if (exitCode == 0)
                 {
-                    pbConvert.Value = 100;
+                    progressBarCreate.Value = 100;
                     lblStatus.Text = "สถานะ: แปลงไฟล์สำเร็จเรียบร้อย! (100%)";
                     lblStatus.ForeColor = Color.Green;
                     MessageBox.Show("สร้างวิดีโอสำเร็จ!\n\nบันทึกที่: " + txtOutput.Text, "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                     if (File.Exists(txtOutput.Text))
+                    {
                         Process.Start("explorer.exe", $"/select,\"{txtOutput.Text}\"");
+                    }
                 }
                 else
                 {
@@ -436,85 +478,70 @@ namespace ImageAudioToVideo
             }
             finally
             {
-                SetTab1Enabled(true);
+                SetCreateControlsEnabled(true);
             }
         }
 
-        private void SetTab1Enabled(bool enabled)
+        private void SetCreateControlsEnabled(bool enabled)
         {
             btnConvert.Enabled = enabled;
             btnClear.Enabled = enabled;
             cmbScale.Enabled = enabled;
+            cmbFps.Enabled = enabled;
             btnImage.Enabled = enabled;
             btnAudio.Enabled = enabled;
             btnOutput.Enabled = enabled;
         }
 
-        // ==========================================
-        // TAB 2: รวมไฟล์วิดีโอ (Merge Videos - Auto Mode)
-        // ==========================================
-        private void InitTabMerge()
+        #endregion
+
+        #region Tab 2: รวมไฟล์วิดีโอ (Merge Videos)
+
+        private void InitializeMergeTab(TabPage tab)
         {
-            Label lblList = new Label()
+            Label lblHint = new Label()
             {
-                Text = "รายการไฟล์วิดีโอ (เลือกโหมด Fast Copy / Normalize อัตโนมัติตามสเปกไฟล์):",
-                Location = new Point(25, 16),
+                Text = "รายการไฟล์วิดีโอที่จะรวม (ลากไฟล์มาวางได้ เลือกโหมด Fast Copy / Normalize อัตโนมัติ):",
+                Location = new Point(25, 18),
                 AutoSize = true
             };
 
             lstMergeFiles = new ListBox()
             {
-                Location = new Point(25, 48),
-                Size = new Size(835, 195),
+                Location = new Point(25, 50),
+                Size = new Size(810, 175),
                 SelectionMode = SelectionMode.MultiExtended,
-                AllowDrop = true
+                HorizontalScrollbar = true,
+                AllowDrop = true,
+                BackColor = Color.White
             };
-            lstMergeFiles.DragEnter += TabMerge_DragEnter;
-            lstMergeFiles.DragDrop += TabMerge_DragDrop;
+            lstMergeFiles.DragEnter += MergeTab_DragEnter;
+            lstMergeFiles.DragDrop += MergeTab_DragDrop;
 
-            btnAddVideos = new Button() { Text = "+ เพิ่มวิดีโอ", Location = new Point(875, 48), Width = 155, Height = 35 };
-            btnAddVideos.Click += (s, e) => {
-                using (OpenFileDialog ofd = new OpenFileDialog
-                {
-                    Filter = "Video Files|*.mp4;*.mkv;*.avi;*.mov;*.webm|All Files|*.*",
-                    Multiselect = true
-                })
-                {
-                    if (ofd.ShowDialog() == DialogResult.OK)
-                        AddVideoFiles(ofd.FileNames);
-                }
-            };
+            int btnX = 855;
+            btnAddMerge = new Button() { Text = "เพิ่มวิดีโอ...", Location = new Point(btnX, 50), Width = 170, Height = 36, BackColor = Color.White };
+            btnAddMerge.Click += BtnAddMerge_Click;
 
-            btnMoveUp = new Button() { Text = "เลื่อนขึ้น ▲", Location = new Point(875, 88), Width = 155, Height = 35 };
-            btnMoveUp.Click += BtnMoveUp_Click;
+            btnRemoveMerge = new Button() { Text = "ลบรายการที่เลือก", Location = new Point(btnX, 92), Width = 170, Height = 36, BackColor = Color.White };
+            btnRemoveMerge.Click += BtnRemoveMerge_Click;
 
-            btnMoveDown = new Button() { Text = "เลื่อนลง ▼", Location = new Point(875, 128), Width = 155, Height = 35 };
-            btnMoveDown.Click += BtnMoveDown_Click;
+            btnMoveUp = new Button() { Text = "เลื่อนขึ้น ▲", Location = new Point(btnX, 134), Width = 82, Height = 36, BackColor = Color.White };
+            btnMoveUp.Click += (s, e) => MoveListBoxItem(-1);
 
-            btnRemoveVideo = new Button() { Text = "ลบรายการ", Location = new Point(875, 168), Width = 155, Height = 35 };
-            btnRemoveVideo.Click += BtnRemoveVideo_Click;
+            btnMoveDown = new Button() { Text = "เลื่อนลง ▼", Location = new Point(btnX + 88, 134), Width = 82, Height = 36, BackColor = Color.White };
+            btnMoveDown.Click += (s, e) => MoveListBoxItem(1);
 
-            btnClearVideos = new Button() { Text = "ล้างทั้งหมด", Location = new Point(875, 208), Width = 155, Height = 35 };
-            btnClearVideos.Click += (s, e) => {
-                lstMergeFiles.Items.Clear();
-                if (!isCustomMergeOutput) txtMergeOutput.Clear();
-                pbMerge.Value = 0;
-                lblMergeStatus.Text = "สถานะ: ล้างรายการวิดีโอเรียบร้อย";
-                lblMergeStatus.ForeColor = Color.FromArgb(15, 95, 55);
-            };
+            btnClearMerge = new Button() { Text = "ล้างรายการ", Location = new Point(btnX, 176), Width = 170, Height = 36, BackColor = Color.White };
+            btnClearMerge.Click += BtnClearMerge_Click;
 
-            // แถวที่ 1: เลือกความละเอียด (กรณีสเปกต่างกัน)
-            Label lblMergeScale = new Label()
-            {
-                Text = "ความละเอียด (กรณีสเปกต่างกัน):",
-                Location = new Point(25, 260),
-                AutoSize = true
-            };
+            // บรรทัดที่ 1: เลือกความละเอียด และ โหมด FPS (กรณีสเปกต่างกันต้อง Normalize)
+            Label lblMergeScale = new Label() { Text = "ความละเอียด (Normalize):", Location = new Point(25, 244), AutoSize = true };
             cmbMergeScale = new ComboBox()
             {
-                Location = new Point(285, 256),
-                Width = 240,
-                DropDownStyle = ComboBoxStyle.DropDownList
+                Location = new Point(235, 240),
+                Width = 230,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.White
             };
             cmbMergeScale.Items.AddRange(new object[] {
                 "1080p (1920x1080)",
@@ -523,27 +550,26 @@ namespace ImageAudioToVideo
             });
             cmbMergeScale.SelectedIndex = 0;
 
-            // แถวที่ 2: แยกบรรทัด Destination (บันทึกที่) ให้ชัดเจน
-            Label lblMergeOut = new Label()
+            Label lblMergeFps = new Label() { Text = "โหมด FPS:", Location = new Point(495, 244), AutoSize = true };
+            cmbMergeFps = new ComboBox()
             {
-                Text = "บันทึกที่:",
-                Location = new Point(25, 304),
-                AutoSize = true
+                Location = new Point(595, 240),
+                Width = 240,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.White
             };
-            txtMergeOutput = new TextBox()
-            {
-                Location = new Point(115, 300),
-                Width = 745
-            };
-            btnMergeOutput = new Button()
-            {
-                Text = "ปลายทาง...",
-                Location = new Point(875, 298),
-                Width = 155,
-                Height = 36
-            };
+            cmbMergeFps.Items.AddRange(new object[] {
+                "1. YouTube (10fps)",
+                "2. มาตรฐาน (25fps)"
+            });
+            cmbMergeFps.SelectedIndex = 0;
+
+            // บรรทัดที่ 2: แยกบรรทัดบันทึกที่ (Destination)
+            Label lblMergeOut = new Label() { Text = "บันทึกที่:", Location = new Point(25, 294), AutoSize = true };
+            txtMergeOutput = new TextBox() { Location = new Point(120, 290), Width = 715, BackColor = Color.White };
+            btnMergeOutput = new Button() { Text = "ปลายทาง...", Location = new Point(855, 287), Width = 170, Height = 36, BackColor = Color.White };
             btnMergeOutput.Click += (s, e) => {
-                string defaultName = string.IsNullOrWhiteSpace(txtMergeOutput.Text) ? "merged_vdo.mp4" : Path.GetFileName(txtMergeOutput.Text);
+                string defaultName = string.IsNullOrWhiteSpace(txtMergeOutput.Text) ? "merged_video.mp4" : Path.GetFileName(txtMergeOutput.Text);
                 using (SaveFileDialog sfd = new SaveFileDialog { Filter = "MP4 Video|*.mp4", FileName = defaultName })
                 {
                     if (sfd.ShowDialog() == DialogResult.OK)
@@ -554,68 +580,51 @@ namespace ImageAudioToVideo
                 }
             };
 
-            // แถวที่ 3: ปุ่มกดรวมไฟล์วิดีโอ
+            // ปุ่มรวมไฟล์วิดีโอ
             btnMerge = new Button()
             {
-                Text = "รวมไฟล์วิดีโอ (Merge MP4)",
-                Location = new Point(25, 350),
-                Width = 835,
-                Height = 46,
-                BackColor = tab2ActiveBg,
+                Text = "รวมไฟล์วิดีโอทั้งหมดเป็น MP4",
+                Location = new Point(25, 344),
+                Width = 1000,
+                Height = 50,
+                Font = new Font("Segoe UI", 15F, FontStyle.Bold),
+                BackColor = tab2ActiveColor,
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 15F, FontStyle.Bold)
+                FlatStyle = FlatStyle.Flat
             };
+            btnMerge.FlatAppearance.BorderSize = 0;
             btnMerge.Click += BtnMerge_Click;
 
-            btnMergeClear = new Button()
+            // แถบความคืบหน้าและสถานะการทำงานของ Tab 2
+            progressBarMerge = new ProgressBar()
             {
-                Text = "รีเซ็ตหน้าจอ",
-                Location = new Point(875, 350),
-                Width = 155,
-                Height = 46,
-                Font = new Font("Segoe UI", 13F, FontStyle.Regular)
-            };
-            btnMergeClear.Click += (s, e) => {
-                lstMergeFiles.Items.Clear();
-                txtMergeOutput.Clear();
-                cmbMergeScale.SelectedIndex = 0;
-                isCustomMergeOutput = false;
-                pbMerge.Value = 0;
-                lblMergeStatus.Text = "สถานะ: พร้อมรวมไฟล์วิดีโอ (ลากไฟล์มาวางในกล่องรายการได้)";
-                lblMergeStatus.ForeColor = Color.FromArgb(15, 95, 55);
-            };
-
-            // แถวที่ 4: Progress Bar และ Status
-            pbMerge = new ProgressBar()
-            {
-                Location = new Point(25, 410),
-                Width = 1005,
-                Height = 22,
+                Location = new Point(25, 408),
+                Size = new Size(1000, 26),
                 Minimum = 0,
                 Maximum = 100,
-                Value = 0
+                Value = 0,
+                Style = ProgressBarStyle.Continuous
             };
 
             lblMergeStatus = new Label()
             {
-                Text = "สถานะ: พร้อมรวมไฟล์วิดีโอ (ลากไฟล์มาวางในกล่องรายการได้)",
-                Location = new Point(25, 442),
+                Text = "สถานะ: พร้อมทำงาน (เพิ่มไฟล์วิดีโออย่างน้อย 2 ไฟล์)",
+                Location = new Point(25, 444),
                 AutoSize = true,
-                ForeColor = Color.FromArgb(15, 95, 55),
-                Font = new Font("Segoe UI", 12.5F, FontStyle.Bold)
+                ForeColor = Color.FromArgb(15, 80, 45),
+                Font = new Font("Segoe UI", 13F, FontStyle.Bold)
             };
 
-            tabMerge.Controls.AddRange(new Control[] {
-                lblList, lstMergeFiles,
-                btnAddVideos, btnMoveUp, btnMoveDown, btnRemoveVideo, btnClearVideos,
-                lblMergeScale, cmbMergeScale,
+            tab.Controls.AddRange(new Control[] {
+                lblHint, lstMergeFiles,
+                btnAddMerge, btnRemoveMerge, btnMoveUp, btnMoveDown, btnClearMerge,
+                lblMergeScale, cmbMergeScale, lblMergeFps, cmbMergeFps,
                 lblMergeOut, txtMergeOutput, btnMergeOutput,
-                btnMerge, btnMergeClear, pbMerge, lblMergeStatus
+                btnMerge, progressBarMerge, lblMergeStatus
             });
         }
 
-        private void TabMerge_DragEnter(object sender, DragEventArgs e)
+        private void MergeTab_DragEnter(object sender, DragEventArgs e)
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
                 e.Effect = DragDropEffects.Copy;
@@ -623,23 +632,43 @@ namespace ImageAudioToVideo
                 e.Effect = DragDropEffects.None;
         }
 
-        private void TabMerge_DragDrop(object sender, DragEventArgs e)
+        private void MergeTab_DragDrop(object sender, DragEventArgs e)
         {
             string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
             if (files == null || files.Length == 0) return;
 
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            var validVideos = files.Where(f => videoExts.Contains(Path.GetExtension(f).ToLowerInvariant())).ToArray();
-            if (validVideos.Length > 0)
-                AddVideoFiles(validVideos);
+            AddVideoFilesToMergeList(files);
         }
 
-        private void AddVideoFiles(string[] files)
+        private void BtnAddMerge_Click(object sender, EventArgs e)
         {
-            foreach (string file in files)
-                lstMergeFiles.Items.Add(file);
+            using (OpenFileDialog ofd = new OpenFileDialog
+            {
+                Filter = "Video Files|*.mp4;*.mkv;*.mov;*.avi;*.wmv;*.flv;*.webm|All Files|*.*",
+                Multiselect = true
+            })
+            {
+                if (ofd.ShowDialog() == DialogResult.OK)
+                {
+                    AddVideoFilesToMergeList(ofd.FileNames);
+                }
+            }
+        }
 
-            if (!isCustomMergeOutput && string.IsNullOrWhiteSpace(txtMergeOutput.Text) && lstMergeFiles.Items.Count > 0)
+        private void AddVideoFilesToMergeList(string[] files)
+        {
+            bool added = false;
+            foreach (string file in files.OrderBy(f => f))
+            {
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (videoExts.Contains(ext) && !lstMergeFiles.Items.Contains(file))
+                {
+                    lstMergeFiles.Items.Add(file);
+                    added = true;
+                }
+            }
+
+            if (added && !isCustomMergeOutput && lstMergeFiles.Items.Count > 0 && string.IsNullOrWhiteSpace(txtMergeOutput.Text))
             {
                 string firstFile = lstMergeFiles.Items[0].ToString();
                 string dir = Path.GetDirectoryName(firstFile);
@@ -648,177 +677,239 @@ namespace ImageAudioToVideo
             }
         }
 
-        private void BtnRemoveVideo_Click(object sender, EventArgs e)
+        private void BtnRemoveMerge_Click(object sender, EventArgs e)
         {
             if (lstMergeFiles.SelectedIndices.Count == 0) return;
+
             for (int i = lstMergeFiles.SelectedIndices.Count - 1; i >= 0; i--)
+            {
                 lstMergeFiles.Items.RemoveAt(lstMergeFiles.SelectedIndices[i]);
-        }
-
-        private void BtnMoveUp_Click(object sender, EventArgs e)
-        {
-            if (lstMergeFiles.SelectedIndices.Count != 1) return;
-            int idx = lstMergeFiles.SelectedIndex;
-            if (idx > 0)
-            {
-                object item = lstMergeFiles.Items[idx];
-                lstMergeFiles.Items.RemoveAt(idx);
-                lstMergeFiles.Items.Insert(idx - 1, item);
-                lstMergeFiles.SelectedIndex = idx - 1;
             }
         }
 
-        private void BtnMoveDown_Click(object sender, EventArgs e)
+        private void MoveListBoxItem(int direction)
         {
-            if (lstMergeFiles.SelectedIndices.Count != 1) return;
-            int idx = lstMergeFiles.SelectedIndex;
-            if (idx < lstMergeFiles.Items.Count - 1)
+            if (lstMergeFiles.SelectedIndex < 0 || lstMergeFiles.SelectedItems.Count > 1) return;
+
+            int newIndex = lstMergeFiles.SelectedIndex + direction;
+            if (newIndex < 0 || newIndex >= lstMergeFiles.Items.Count) return;
+
+            object selected = lstMergeFiles.SelectedItem;
+            lstMergeFiles.Items.Remove(selected);
+            lstMergeFiles.Items.Insert(newIndex, selected);
+            lstMergeFiles.SetSelected(newIndex, true);
+        }
+
+        private void BtnClearMerge_Click(object sender, EventArgs e)
+        {
+            lstMergeFiles.Items.Clear();
+            txtMergeOutput.Clear();
+            cmbMergeScale.SelectedIndex = 0;
+            cmbMergeFps.SelectedIndex = 0;
+            isCustomMergeOutput = false;
+            progressBarMerge.Value = 0;
+            lblMergeStatus.Text = "สถานะ: ล้างรายการเรียบร้อย พร้อมเริ่มงานใหม่";
+            lblMergeStatus.ForeColor = Color.FromArgb(15, 80, 45);
+        }
+
+        private bool AreSpecsCompatible(List<MediaInfo> infos)
+        {
+            if (infos.Count <= 1) return true;
+            MediaInfo first = infos[0];
+
+            for (int i = 1; i < infos.Count; i++)
             {
-                object item = lstMergeFiles.Items[idx];
-                lstMergeFiles.Items.RemoveAt(idx);
-                lstMergeFiles.Items.Insert(idx + 1, item);
-                lstMergeFiles.SelectedIndex = idx + 1;
+                MediaInfo cur = infos[i];
+                if (cur.Width != first.Width || cur.Height != first.Height) return false;
+                if (cur.VideoCodec != first.VideoCodec) return false;
+                if (cur.PixelFormat != first.PixelFormat) return false;
+                if (Math.Abs(cur.Fps - first.Fps) > 0.1) return false;
+                if (cur.HasAudio != first.HasAudio) return false;
+
+                if (first.HasAudio)
+                {
+                    if (cur.AudioCodec != first.AudioCodec) return false;
+                    if (cur.SampleRate != first.SampleRate) return false;
+                    if (cur.Channels != first.Channels) return false;
+                }
             }
+            return true;
         }
 
         private async void BtnMerge_Click(object sender, EventArgs e)
         {
             if (lstMergeFiles.Items.Count < 2)
             {
-                MessageBox.Show("กรุณาเลือกไฟล์วิดีโออย่างน้อย 2 ไฟล์ขึ้นไปเพื่อรวมไฟล์", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("กรุณาเพิ่มไฟล์วิดีโออย่างน้อย 2 ไฟล์เพื่อทำการรวม", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(txtMergeOutput.Text))
             {
-                MessageBox.Show("กรุณาระบุตำแหน่งไฟล์ปลายทางที่ต้องการบันทึก", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("กรุณาระบุตำแหน่งบันทึกไฟล์ปลายทาง", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
+            string outputFile = txtMergeOutput.Text;
+            foreach (var item in lstMergeFiles.Items)
+            {
+                if (string.Equals(item.ToString(), outputFile, StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("ชื่อไฟล์ปลายทางต้องไม่ซ้ำกับไฟล์ต้นฉบับที่นำมารวม", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
             string ffmpegPath = GetFfmpegPath();
-            List<string> files = lstMergeFiles.Items.Cast<string>().ToList();
 
             int width = 1920, height = 1080;
             switch (cmbMergeScale.SelectedIndex)
             {
-                case 1: width = 1280; height = 720; break;
-                case 2: width = 854; height = 480; break;
+                case 1:
+                    width = 1280;
+                    height = 720;
+                    break;
+                case 2:
+                    width = 854;
+                    height = 480;
+                    break;
             }
 
-            SetTab2Enabled(false);
-            pbMerge.Value = 0;
-            lblMergeStatus.Text = "สถานะ: กำลังวิเคราะห์สเปกของไฟล์วิดีโอทั้งหมด...";
+            int targetFps = (cmbMergeFps.SelectedIndex == 1) ? 25 : 10;
+
+            SetMergeControlsEnabled(false);
+            progressBarMerge.Value = 0;
+            lblMergeStatus.Text = "สถานะ: กำลังวิเคราะห์สเปกไฟล์วิดีโอทั้งหมด...";
             lblMergeStatus.ForeColor = Color.Blue;
 
-            string tempConcatFile = Path.Combine(Path.GetTempPath(), $"ffmpeg_concat_{Guid.NewGuid():N}.txt");
-            string tempFilterFile = Path.Combine(Path.GetTempPath(), $"ffmpeg_filter_{Guid.NewGuid():N}.txt");
+            List<string> inputFiles = new List<string>();
+            foreach (var item in lstMergeFiles.Items)
+            {
+                inputFiles.Add(item.ToString());
+            }
 
             try
             {
                 List<MediaInfo> mediaInfos = await Task.Run(() =>
                 {
-                    var list = new List<MediaInfo>();
-                    foreach (string f in files)
-                        list.Add(ProbeMediaInfo(ffmpegPath, f));
+                    List<MediaInfo> list = new List<MediaInfo>();
+                    foreach (string file in inputFiles)
+                    {
+                        list.Add(ProbeMediaInfo(ffmpegPath, file));
+                    }
                     return list;
                 });
 
-                double totalSeconds = mediaInfos.Sum(m => m.DurationSeconds);
-                bool canFastCopy = AreSpecsCompatibleForCopy(mediaInfos);
+                double totalDuration = mediaInfos.Sum(m => m.Duration);
+                bool canFastCopy = AreSpecsCompatible(mediaInfos);
                 int exitCode = -1;
+                string usedMode = "";
 
                 if (canFastCopy)
                 {
-                    lblMergeStatus.Text = "สถานะ: สเปกไฟล์ตรงกัน -> กำลังรวมแบบ Fast Copy (0%)...";
-                    StringBuilder sbList = new StringBuilder();
-                    foreach (string f in files)
-                    {
-                        string escapedPath = f.Replace("'", "'\\''");
-                        sbList.AppendLine($"file '{escapedPath}'");
-                    }
-                    File.WriteAllText(tempConcatFile, sbList.ToString(), new UTF8Encoding(false));
+                    usedMode = "Fast Copy (สเปกตรงกัน)";
+                    lblMergeStatus.Text = $"สถานะ: พบสเปกตรงกัน กำลังรวมไฟล์โหมด {usedMode}... 0%";
 
-                    string copyArgs = $"-y -f concat -safe 0 -i \"{tempConcatFile}\" -c copy \"{txtMergeOutput.Text}\"";
-                    exitCode = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, copyArgs, totalSeconds, (percent, currentSec) =>
+                    string tempListFile = Path.Combine(Path.GetTempPath(), $"ffmpeg_concat_{Guid.NewGuid():N}.txt");
+                    try
                     {
-                        this.Invoke((Action)(() =>
+                        StringBuilder listSb = new StringBuilder();
+                        foreach (string file in inputFiles)
                         {
-                            pbMerge.Value = percent;
-                            if (totalSeconds > 0)
-                                lblMergeStatus.Text = $"สถานะ: [โหมด Fast Copy] กำลังรวมไฟล์ {percent}% ({FormatDuration(currentSec)} / {FormatDuration(totalSeconds)})";
-                            else
-                                lblMergeStatus.Text = $"สถานะ: [โหมด Fast Copy] กำลังรวมไฟล์ ({FormatDuration(currentSec)})...";
+                            string escapedPath = file.Replace("'", "'\\''");
+                            listSb.AppendLine($"file '{escapedPath}'");
+                        }
+                        File.WriteAllText(tempListFile, listSb.ToString(), new UTF8Encoding(false));
+
+                        string copyArgs = $"-y -f concat -safe 0 -i \"{tempListFile}\" -c copy -movflags +faststart \"{outputFile}\"";
+                        exitCode = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, copyArgs, totalDuration, (percent, currentSec) =>
+                        {
+                            this.Invoke((Action)(() =>
+                            {
+                                progressBarMerge.Value = percent;
+                                lblMergeStatus.Text = $"สถานะ: กำลังรวมไฟล์ [{usedMode}] {percent}% ({FormatTime(currentSec)} / {FormatTime(totalDuration)})";
+                            }));
                         }));
-                    }));
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempListFile)) File.Delete(tempListFile);
+                    }
                 }
 
                 if (!canFastCopy || exitCode != 0)
                 {
-                    pbMerge.Value = 0;
-                    lblMergeStatus.Text = canFastCopy
-                        ? "สถานะ: Fast Copy ไม่สำเร็จ -> สลับเป็นโหมดปรับสเปกอัตโนมัติ (0%)..."
-                        : "สถานะ: สเปกไฟล์ต่างกัน -> กำลังปรับสเปกและรวมไฟล์ (0%)...";
-
-                    StringBuilder inputArgs = new StringBuilder();
-                    StringBuilder filterComplex = new StringBuilder();
-                    StringBuilder concatStreams = new StringBuilder();
-
-                    for (int i = 0; i < files.Count; i++)
+                    usedMode = $"Normalize {width}x{height} @ {targetFps}fps";
+                    this.Invoke((Action)(() =>
                     {
-                        inputArgs.Append($"-i \"{files[i]}\" ");
-                        MediaInfo info = mediaInfos[i];
-
-                        filterComplex.Append($"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,fps=25,setsar=1,setpts=PTS-STARTPTS[v{i}];");
-
-                        if (info.HasAudio)
-                        {
-                            filterComplex.Append($"[{i}:a]aresample=44100:async=1,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}];");
-                        }
-                        else
-                        {
-                            double dur = info.DurationSeconds > 0 ? info.DurationSeconds : 1.0;
-                            filterComplex.Append($"anullsrc=channel_layout=stereo:sample_rate=44100:d={dur.ToString("0.###", CultureInfo.InvariantCulture)},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a{i}];");
-                        }
-
-                        concatStreams.Append($"[v{i}][a{i}]");
-                    }
-
-                    filterComplex.Append($"{concatStreams}concat=n={files.Count}:v=1:a=1[outv][outa]");
-                    File.WriteAllText(tempFilterFile, filterComplex.ToString(), new UTF8Encoding(false));
-
-                    string mergeArgs = string.Format(
-                        "-y {0} -filter_complex_script \"{1}\" -map \"[outv]\" -map \"[outa]\" -c:v libx264 -preset superfast -tune stillimage -crf 28 -g 25 -c:a aac -b:a 192k -pix_fmt yuv420p \"{2}\"",
-                        inputArgs.ToString().Trim(), tempFilterFile, txtMergeOutput.Text);
-
-                    exitCode = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, mergeArgs, totalSeconds, (percent, currentSec) =>
-                    {
-                        this.Invoke((Action)(() =>
-                        {
-                            pbMerge.Value = percent;
-                            if (totalSeconds > 0)
-                                lblMergeStatus.Text = $"สถานะ: [โหมด Normalize] กำลังรวมไฟล์ {percent}% ({FormatDuration(currentSec)} / {FormatDuration(totalSeconds)})";
-                            else
-                                lblMergeStatus.Text = $"สถานะ: [โหมด Normalize] กำลังรวมไฟล์ ({FormatDuration(currentSec)})...";
-                        }));
+                        progressBarMerge.Value = 0;
+                        lblMergeStatus.Text = $"สถานะ: กำลังปรับสเปกและรวมไฟล์ [{usedMode}]... 0%";
                     }));
+
+                    string tempFilterScript = Path.Combine(Path.GetTempPath(), $"ffmpeg_filter_{Guid.NewGuid():N}.txt");
+                    try
+                    {
+                        StringBuilder inputArgs = new StringBuilder();
+                        StringBuilder filterSb = new StringBuilder();
+                        StringBuilder concatInputs = new StringBuilder();
+
+                        for (int i = 0; i < mediaInfos.Count; i++)
+                        {
+                            MediaInfo info = mediaInfos[i];
+                            inputArgs.Append($"-i \"{info.FilePath}\" ");
+
+                            filterSb.Append($"[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,fps={targetFps},setsar=1,setpts=PTS-STARTPTS[v{i}];");
+
+                            if (info.HasAudio)
+                            {
+                                filterSb.Append($"[{i}:a]aresample=44100:async=1,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}];");
+                            }
+                            else
+                            {
+                                double dur = info.Duration > 0 ? info.Duration : 1.0;
+                                filterSb.Append($"anullsrc=channel_layout=stereo:sample_rate=44100:d={dur.ToString(System.Globalization.CultureInfo.InvariantCulture)}[a{i}];");
+                            }
+
+                            concatInputs.Append($"[v{i}][a{i}]");
+                        }
+
+                        filterSb.Append($"{concatInputs}concat=n={mediaInfos.Count}:v=1:a=1[outv][outa]");
+                        File.WriteAllText(tempFilterScript, filterSb.ToString(), new UTF8Encoding(false));
+
+                        string args = string.Format("-y {0}-filter_complex_script \"{1}\" -map \"[outv]\" -map \"[outa]\" -c:v libx264 -preset superfast -tune stillimage -crf 28 -g {2} -c:a aac -b:a 192k -pix_fmt yuv420p -movflags +faststart \"{3}\"",
+                            inputArgs.ToString(), tempFilterScript, targetFps, outputFile);
+
+                        exitCode = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, args, totalDuration, (percent, currentSec) =>
+                        {
+                            this.Invoke((Action)(() =>
+                            {
+                                progressBarMerge.Value = percent;
+                                lblMergeStatus.Text = $"สถานะ: กำลังรวมไฟล์ [{usedMode}] {percent}% ({FormatTime(currentSec)} / {FormatTime(totalDuration)})";
+                            }));
+                        }));
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempFilterScript)) File.Delete(tempFilterScript);
+                    }
                 }
 
                 if (exitCode == 0)
                 {
-                    pbMerge.Value = 100;
-                    string usedMode = canFastCopy ? "Fast Copy" : "Normalize";
-                    lblMergeStatus.Text = $"สถานะ: รวมไฟล์วิดีโอสำเร็จ! (100% - โหมด {usedMode})";
+                    progressBarMerge.Value = 100;
+                    lblMergeStatus.Text = $"สถานะ: รวมไฟล์วิดีโอสำเร็จ! [{usedMode}] (100%)";
                     lblMergeStatus.ForeColor = Color.Green;
-                    MessageBox.Show($"รวมไฟล์วิดีโอ {files.Count} ไฟล์สำเร็จ! (โหมด {usedMode})\n\nบันทึกที่: {txtMergeOutput.Text}", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show($"รวมไฟล์วิดีโอ {inputFiles.Count} ไฟล์สำเร็จ!\nโหมดที่ใช้: {usedMode}\n\nบันทึกที่: {outputFile}", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
-                    if (File.Exists(txtMergeOutput.Text))
-                        Process.Start("explorer.exe", $"/select,\"{txtMergeOutput.Text}\"");
+                    if (File.Exists(outputFile))
+                    {
+                        Process.Start("explorer.exe", $"/select,\"{outputFile}\"");
+                    }
                 }
                 else
                 {
                     lblMergeStatus.Text = "สถานะ: เกิดข้อผิดพลาดในการรวมไฟล์ (รหัส: " + exitCode + ")";
                     lblMergeStatus.ForeColor = Color.Red;
-                    MessageBox.Show("ไม่สามารถรวมไฟล์วิดีโอได้ กรุณาตรวจสอบไฟล์ต้นฉบับว่าไม่เสียหาย", "ข้อผิดพลาด", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             catch (Exception ex)
@@ -829,63 +920,27 @@ namespace ImageAudioToVideo
             }
             finally
             {
-                if (File.Exists(tempConcatFile))
-                {
-                    try { File.Delete(tempConcatFile); } catch { }
-                }
-                if (File.Exists(tempFilterFile))
-                {
-                    try { File.Delete(tempFilterFile); } catch { }
-                }
-                SetTab2Enabled(true);
+                SetMergeControlsEnabled(true);
             }
         }
 
-        private bool AreSpecsCompatibleForCopy(List<MediaInfo> infos)
-        {
-            if (infos == null || infos.Count < 2) return true;
-            MediaInfo first = infos[0];
-
-            if (!first.HasVideo || first.Width <= 0 || first.Height <= 0)
-                return false;
-
-            for (int i = 1; i < infos.Count; i++)
-            {
-                MediaInfo curr = infos[i];
-                if (!curr.HasVideo) return false;
-                if (curr.Width != first.Width || curr.Height != first.Height) return false;
-                if (!string.Equals(curr.VideoCodec, first.VideoCodec, StringComparison.OrdinalIgnoreCase)) return false;
-                if (!string.Equals(curr.PixelFormat, first.PixelFormat, StringComparison.OrdinalIgnoreCase)) return false;
-                if (Math.Abs(curr.Fps - first.Fps) > 0.1) return false;
-
-                if (curr.HasAudio != first.HasAudio) return false;
-                if (first.HasAudio)
-                {
-                    if (!string.Equals(curr.AudioCodec, first.AudioCodec, StringComparison.OrdinalIgnoreCase)) return false;
-                    if (curr.SampleRate != first.SampleRate) return false;
-                    if (!string.Equals(curr.ChannelLayout, first.ChannelLayout, StringComparison.OrdinalIgnoreCase)) return false;
-                }
-            }
-            return true;
-        }
-
-        private void SetTab2Enabled(bool enabled)
+        private void SetMergeControlsEnabled(bool enabled)
         {
             btnMerge.Enabled = enabled;
-            btnMergeClear.Enabled = enabled;
-            btnAddVideos.Enabled = enabled;
-            btnRemoveVideo.Enabled = enabled;
+            btnAddMerge.Enabled = enabled;
+            btnRemoveMerge.Enabled = enabled;
             btnMoveUp.Enabled = enabled;
             btnMoveDown.Enabled = enabled;
-            btnClearVideos.Enabled = enabled;
-            btnMergeOutput.Enabled = enabled;
+            btnClearMerge.Enabled = enabled;
             cmbMergeScale.Enabled = enabled;
-            lstMergeFiles.Enabled = enabled;
+            cmbMergeFps.Enabled = enabled;
+            btnMergeOutput.Enabled = enabled;
         }
 
-        // ==========================================
-        // Helper Methods สำหรับจัดการ FFmpeg & Progress
-        // ==========================================
+        #endregion
+
+        #region Shared FFmpeg Helpers
+
         private string GetFfmpegPath()
         {
             string localFfmpeg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
@@ -905,72 +960,56 @@ namespace ImageAudioToVideo
                 StandardErrorEncoding = Encoding.UTF8
             };
 
-            string output = "";
             using (Process p = Process.Start(psi))
             {
-                output = p.StandardError.ReadToEnd();
+                string output = p.StandardError.ReadToEnd();
                 p.WaitForExit();
-            }
 
-            Match durMatch = Regex.Match(output, @"Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)");
-            if (durMatch.Success)
-            {
-                int h = int.Parse(durMatch.Groups[1].Value);
-                int m = int.Parse(durMatch.Groups[2].Value);
-                double s = double.Parse(durMatch.Groups[3].Value, CultureInfo.InvariantCulture);
-                info.DurationSeconds = h * 3600 + m * 60 + s;
-            }
-
-            Match videoLineMatch = Regex.Match(output, @"Stream #\d+:\d+.*?Video:\s*(.+)");
-            if (videoLineMatch.Success)
-            {
-                info.HasVideo = true;
-                string vDetails = videoLineMatch.Groups[1].Value;
-
-                Match codecMatch = Regex.Match(vDetails, @"^([a-zA-Z0-9_]+)");
-                if (codecMatch.Success) info.VideoCodec = codecMatch.Groups[1].Value.ToLowerInvariant();
-
-                Match pixMatch = Regex.Match(vDetails, @",\s*(yuv[a-z0-9]+|rgb[a-z0-9]+|bgra|nv12)");
-                if (pixMatch.Success) info.PixelFormat = pixMatch.Groups[1].Value.ToLowerInvariant();
-
-                Match resMatch = Regex.Match(vDetails, @",\s*(\d{2,5})x(\d{2,5})");
-                if (resMatch.Success)
+                Match durMatch = Regex.Match(output, @"Duration:\s*(\d{2}):(\d{2}):(\d{2}\.\d+)");
+                if (durMatch.Success)
                 {
-                    info.Width = int.Parse(resMatch.Groups[1].Value);
-                    info.Height = int.Parse(resMatch.Groups[2].Value);
+                    int hours = int.Parse(durMatch.Groups[1].Value);
+                    int minutes = int.Parse(durMatch.Groups[2].Value);
+                    double seconds = double.Parse(durMatch.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    info.Duration = (hours * 3600) + (minutes * 60) + seconds;
                 }
 
-                Match fpsMatch = Regex.Match(vDetails, @"(\d+(?:\.\d+)?)\s*fps");
-                if (fpsMatch.Success)
+                Match videoMatch = Regex.Match(output, @"Stream #\d+:\d+.*?Video:\s*([a-zA-Z0-9_]+).*?,\s*([a-zA-Z0-9_]+)(?:\([^)]+\))?,\s*(\d+)x(\d+).*?,\s*(\d+(?:\.\d+)?)\s*fps");
+                if (videoMatch.Success)
                 {
-                    info.Fps = double.Parse(fpsMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+                    info.VideoCodec = videoMatch.Groups[1].Value.ToLowerInvariant();
+                    info.PixelFormat = videoMatch.Groups[2].Value.ToLowerInvariant();
+                    info.Width = int.Parse(videoMatch.Groups[3].Value);
+                    info.Height = int.Parse(videoMatch.Groups[4].Value);
+                    info.Fps = double.Parse(videoMatch.Groups[5].Value, System.Globalization.CultureInfo.InvariantCulture);
                 }
-            }
 
-            Match audioLineMatch = Regex.Match(output, @"Stream #\d+:\d+.*?Audio:\s*(.+)");
-            if (audioLineMatch.Success)
-            {
-                info.HasAudio = true;
-                string aDetails = audioLineMatch.Groups[1].Value;
-
-                Match aCodecMatch = Regex.Match(aDetails, @"^([a-zA-Z0-9_]+)");
-                if (aCodecMatch.Success) info.AudioCodec = aCodecMatch.Groups[1].Value.ToLowerInvariant();
-
-                Match srMatch = Regex.Match(aDetails, @"(\d+)\s*Hz");
-                if (srMatch.Success) info.SampleRate = int.Parse(srMatch.Groups[1].Value);
-
-                if (aDetails.Contains("stereo") || aDetails.Contains("2 channels"))
-                    info.ChannelLayout = "stereo";
-                else if (aDetails.Contains("mono") || aDetails.Contains("1 channels"))
-                    info.ChannelLayout = "mono";
+                Match audioMatch = Regex.Match(output, @"Stream #\d+:\d+.*?Audio:\s*([a-zA-Z0-9_]+).*?,\s*(\d+)\s*Hz,\s*([^,\r\n]+)");
+                if (audioMatch.Success)
+                {
+                    info.HasAudio = true;
+                    info.AudioCodec = audioMatch.Groups[1].Value.ToLowerInvariant();
+                    info.SampleRate = int.Parse(audioMatch.Groups[2].Value);
+                    info.Channels = audioMatch.Groups[3].Value.Trim().ToLowerInvariant();
+                }
                 else
-                    info.ChannelLayout = "other";
+                {
+                    info.HasAudio = Regex.IsMatch(output, @"Stream #\d+:\d+.*?Audio:");
+                }
             }
-
             return info;
         }
 
-        private int RunFFmpegWithProgress(string ffmpegPath, string arguments, double totalDurationSeconds, Action<int, double> onProgress)
+        private string FormatTime(double totalSeconds)
+        {
+            if (totalSeconds < 0) totalSeconds = 0;
+            TimeSpan ts = TimeSpan.FromSeconds(totalSeconds);
+            if (ts.TotalHours >= 1)
+                return $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}";
+            return $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+        }
+
+        private int RunFFmpegWithProgress(string ffmpegPath, string arguments, double totalDuration, Action<int, double> onProgress)
         {
             ProcessStartInfo psi = new ProcessStartInfo
             {
@@ -982,28 +1021,21 @@ namespace ImageAudioToVideo
                 StandardErrorEncoding = Encoding.UTF8
             };
 
-            Regex timeRegex = new Regex(@"time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)", RegexOptions.Compiled);
-
             using (Process process = new Process { StartInfo = psi })
             {
                 process.ErrorDataReceived += (sender, e) =>
                 {
                     if (string.IsNullOrEmpty(e.Data)) return;
-                    Match m = timeRegex.Match(e.Data);
-                    if (m.Success)
-                    {
-                        int h = int.Parse(m.Groups[1].Value);
-                        int min = int.Parse(m.Groups[2].Value);
-                        double sec = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
-                        double currentSec = h * 3600 + min * 60 + sec;
 
-                        int percent = 0;
-                        if (totalDurationSeconds > 0)
-                        {
-                            percent = (int)Math.Round((currentSec / totalDurationSeconds) * 100.0);
-                            if (percent > 99) percent = 99;
-                            if (percent < 0) percent = 0;
-                        }
+                    Match timeMatch = Regex.Match(e.Data, @"time=(\d{2}):(\d{2}):(\d{2}\.\d+)");
+                    if (timeMatch.Success && totalDuration > 0)
+                    {
+                        int h = int.Parse(timeMatch.Groups[1].Value);
+                        int m = int.Parse(timeMatch.Groups[2].Value);
+                        double s = double.Parse(timeMatch.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        double currentSec = (h * 3600) + (m * 60) + s;
+
+                        int percent = (int)Math.Min(99, Math.Max(0, (currentSec / totalDuration) * 100));
                         onProgress?.Invoke(percent, currentSec);
                     }
                 };
@@ -1015,14 +1047,7 @@ namespace ImageAudioToVideo
             }
         }
 
-        private string FormatDuration(double seconds)
-        {
-            if (seconds < 0) seconds = 0;
-            TimeSpan ts = TimeSpan.FromSeconds(seconds);
-            if (ts.TotalHours >= 1)
-                return $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}";
-            return $"{ts.Minutes:D2}:{ts.Seconds:D2}";
-        }
+        #endregion
 
         [STAThread]
         static void Main()
