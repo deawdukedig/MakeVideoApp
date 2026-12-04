@@ -12,6 +12,7 @@ namespace ImageAudioToVideo
     {
         private TextBox txtImage, txtAudio, txtOutput;
         private Button btnImage, btnAudio, btnOutput, btnConvert, btnClear;
+        private ComboBox cmbScale;
         private Label lblStatus, lblPreviewHint;
         private PictureBox picPreview;
         private bool isCustomOutput = false;
@@ -21,8 +22,8 @@ namespace ImageAudioToVideo
 
         public MainForm()
         {
-            this.Text = "MP3 + Image to Full HD Video (FFmpeg)";
-            this.Size = new Size(1060, 440);
+            this.Text = "MP3 + Image to Video (FFmpeg)";
+            this.Size = new Size(1060, 490);
             this.Font = new Font("Segoe UI", 14F, FontStyle.Regular);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
@@ -72,11 +73,26 @@ namespace ImageAudioToVideo
                 }
             };
 
-            // 4. ปุ่ม Convert และปุ่ม Clear
+            // 4. เลือกความละเอียด (Scale)
+            Label lblScale = new Label() { Text = "ความละเอียด:", Location = new Point(25, 212), AutoSize = true };
+            cmbScale = new ComboBox()
+            {
+                Location = new Point(145, 208),
+                Width = 380,
+                DropDownStyle = ComboBoxStyle.DropDownList
+            };
+            cmbScale.Items.AddRange(new object[] {
+                "1080p (1920x1080)",
+                "720p (1280x720)",
+                "480p (854x480)"
+            });
+            cmbScale.SelectedIndex = 0;
+
+            // 5. ปุ่ม Convert และปุ่ม Clear
             btnConvert = new Button()
             {
-                Text = "Convert เป็นวิดีโอ Full HD",
-                Location = new Point(145, 215),
+                Text = "Convert เป็นวิดีโอ MP4",
+                Location = new Point(145, 275),
                 Width = 380,
                 Height = 55,
                 Font = new Font("Segoe UI", 16F, FontStyle.Bold)
@@ -86,18 +102,18 @@ namespace ImageAudioToVideo
             btnClear = new Button()
             {
                 Text = "ล้างค่า",
-                Location = new Point(540, 215),
+                Location = new Point(540, 275),
                 Width = 140,
                 Height = 55,
                 Font = new Font("Segoe UI", 14F, FontStyle.Regular)
             };
             btnClear.Click += BtnClear_Click;
 
-            // 5. สถานะการทำงาน
+            // 6. สถานะการทำงาน
             lblStatus = new Label()
             {
                 Text = "สถานะ: พร้อมทำงาน (ลากไฟล์ภาพและเสียงมาวางได้ทันที)",
-                Location = new Point(25, 310),
+                Location = new Point(25, 365),
                 AutoSize = true,
                 ForeColor = Color.DimGray,
                 Font = new Font("Segoe UI", 13F, FontStyle.Bold)
@@ -134,6 +150,7 @@ namespace ImageAudioToVideo
                 lblImg, txtImage, btnImage,
                 lblAud, txtAudio, btnAudio,
                 lblOut, txtOutput, btnOutput,
+                lblScale, cmbScale,
                 btnConvert, btnClear, lblStatus,
                 lblPreviewTitle, picPreview, lblPreviewHint
             });
@@ -210,6 +227,7 @@ namespace ImageAudioToVideo
             txtImage.Clear();
             txtAudio.Clear();
             txtOutput.Clear();
+            cmbScale.SelectedIndex = 0;
             isCustomOutput = false;
 
             if (picPreview.Image != null)
@@ -234,11 +252,27 @@ namespace ImageAudioToVideo
             string localFfmpeg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
             string ffmpegPath = File.Exists(localFfmpeg) ? localFfmpeg : "ffmpeg";
 
-            string args = string.Format("-y -loop 1 -framerate 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -tune stillimage -vf \"scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black\" -c:a aac -b:a 192k -pix_fmt yuv420p -shortest \"{2}\"",
-                txtImage.Text, txtAudio.Text, txtOutput.Text);
+            int width = 1920, height = 1080;
+            switch (cmbScale.SelectedIndex)
+            {
+                case 1:
+                    width = 1280;
+                    height = 720;
+                    break;
+                case 2:
+                    width = 854;
+                    height = 480;
+                    break;
+            }
+
+            string vfFilter = $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black";
+
+            string args = string.Format("-y -loop 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -tune stillimage -vf \"{2}\" -c:a aac -b:a 192k -pix_fmt yuv420p -shortest \"{3}\"",
+                txtImage.Text, txtAudio.Text, vfFilter, txtOutput.Text);
 
             btnConvert.Enabled = false;
             btnClear.Enabled = false;
+            cmbScale.Enabled = false;
             lblStatus.Text = "สถานะ: กำลังแปลงไฟล์ กรุณารอสักครู่...";
             lblStatus.ForeColor = Color.Blue;
 
@@ -258,7 +292,7 @@ namespace ImageAudioToVideo
                 }
                 else
                 {
-                    lblStatus.Text = "สถานะ: เกิดข้อผิดพลาดในการแปลงไฟล์";
+                    lblStatus.Text = "สถานะ: เกิดข้อผิดพลาดในการแปลงไฟล์ (รหัส: " + exitCode + ")";
                     lblStatus.ForeColor = Color.Red;
                 }
             }
@@ -272,6 +306,7 @@ namespace ImageAudioToVideo
             {
                 btnConvert.Enabled = true;
                 btnClear.Enabled = true;
+                cmbScale.Enabled = true;
             }
         }
 
