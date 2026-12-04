@@ -86,7 +86,7 @@ namespace ImageAudioToVideo
                 "720p (1280x720)",
                 "480p (854x480)"
             });
-            cmbScale.SelectedIndex = 0;
+            cmbScale.SelectedIndex = 0; // ตั้งค่า Default เป็น 1080p
 
             // 5. ปุ่ม Convert และปุ่ม Clear
             btnConvert = new Button()
@@ -227,7 +227,7 @@ namespace ImageAudioToVideo
             txtImage.Clear();
             txtAudio.Clear();
             txtOutput.Clear();
-            cmbScale.SelectedIndex = 0;
+            cmbScale.SelectedIndex = 0; // รีเซ็ตกลับเป็น 1080p
             isCustomOutput = false;
 
             if (picPreview.Image != null)
@@ -252,23 +252,30 @@ namespace ImageAudioToVideo
             string localFfmpeg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
             string ffmpegPath = File.Exists(localFfmpeg) ? localFfmpeg : "ffmpeg";
 
+            // กำหนดขนาด Width และ Height ตามตัวเลือกใน Dropdown
             int width = 1920, height = 1080;
             switch (cmbScale.SelectedIndex)
             {
-                case 1:
+                case 1: // 720p
                     width = 1280;
                     height = 720;
                     break;
-                case 2:
+                case 2: // 480p
                     width = 854;
                     height = 480;
                     break;
             }
 
+            // ปรับขนาดภาพโดยรักษาสัดส่วนเดิมและเติมขอบดำ (Pad) ให้เต็มเฟรมตามขนาดที่เลือก
             string vfFilter = $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black";
 
-            string args = string.Format("-y -loop 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -tune stillimage -vf \"{2}\" -c:a aac -b:a 192k -pix_fmt yuv420p -shortest \"{3}\"",
-                txtImage.Text, txtAudio.Text, vfFilter, txtOutput.Text);
+            // ตรวจสอบนามสกุลไฟล์เสียง: หากเป็น .wav ให้แปลงเป็น aac ส่วนไฟล์อื่น (.mp3, .m4a, .aac) ให้ copy ตรงๆ
+            string audioExt = Path.GetExtension(txtAudio.Text).ToLowerInvariant();
+            string audioCodec = (audioExt == ".wav") ? "-c:a aac -b:a 192k" : "-c:a copy";
+
+            // ใช้ -preset superfast -crf 28 ร่วมกับ -r 25 -g 25 เพื่อให้แปลงเร็ว ไฟล์เล็ก และตัดต่อใน Avidemux ได้
+            string args = string.Format("-y -loop 1 -framerate 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -preset superfast -tune stillimage -crf 28 -vf \"{2}\" -r 25 -g 25 {3} -pix_fmt yuv420p -shortest \"{4}\"",
+                txtImage.Text, txtAudio.Text, vfFilter, audioCodec, txtOutput.Text);
 
             btnConvert.Enabled = false;
             btnClear.Enabled = false;
