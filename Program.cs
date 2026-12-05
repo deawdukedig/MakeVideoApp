@@ -231,7 +231,7 @@ namespace ImageAudioToVideo
                 BackColor = Color.White
             };
             cmbFps1.Items.AddRange(new object[] {
-                "1. สำหรับ YouTube (10fps - ไฟล์เล็ก)",
+                "1. สำหรับ YouTube (10fps - ไฟล์เล็ก/ตัดต่อง่าย)",
                 "2. มาตรฐาน (25fps)"
             });
             cmbFps1.SelectedIndex = 0;
@@ -384,7 +384,7 @@ namespace ImageAudioToVideo
                 BackColor = Color.White
             };
             cmbFps2.Items.AddRange(new object[] {
-                "1. สำหรับ YouTube (10fps - ไฟล์เล็ก)",
+                "1. สำหรับ YouTube (10fps - ไฟล์เล็ก/ตัดต่อง่าย)",
                 "2. มาตรฐาน (25fps)"
             });
             cmbFps2.SelectedIndex = 0;
@@ -599,33 +599,47 @@ namespace ImageAudioToVideo
             }
 
             string ffmpegPath = GetFfmpegPath();
+            string ffprobePath = GetFfprobePath();
+
             int width = 1920, height = 1080;
             if (cmbScale.SelectedIndex == 1) { width = 1280; height = 720; }
             else if (cmbScale.SelectedIndex == 2) { width = 854; height = 480; }
 
-            int targetFps = (cmbFps1.SelectedIndex == 1) ? 25 : 10;
+            bool isStandard25Fps = (cmbFps1.SelectedIndex == 1);
+            int targetFps = isStandard25Fps ? 25 : 10;
+            int gopSize = isStandard25Fps ? 50 : 50; // Keyframe every 2s (25fps) or 5s (10fps)
 
-            string vfFilter = $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1";
-            string args = string.Format("-y -loop 1 -framerate 1 -i \"{0}\" -i \"{1}\" -c:v libx264 -preset superfast -tune stillimage -vf \"{2}\" -r {3} -g {3} -crf 28 -c:a aac -b:a 192k -pix_fmt yuv420p -movflags +faststart -shortest \"{4}\"",
-                txtImage.Text, txtAudio.Text, vfFilter, targetFps, txtOutput.Text);
+            // Check if audio can be stream-copied directly (.mp3, .m4a, .aac) to keep file size minimal
+            string audioExt = Path.GetExtension(txtAudio.Text).ToLowerInvariant();
+            bool canCopyAudio = (audioExt == ".mp3" || audioExt == ".m4a" || audioExt == ".aac");
+            string audioCodecArgs = canCopyAudio ? "-c:a copy" : "-c:a aac -b:a 96k";
 
             SetControlsEnabled(false);
             isCancelling = false;
             progressBar.Value = 0;
-            lblStatus.Text = "สถานะ: กำลังวิเคราะห์ความยาวไฟล์เสียง...";
+            lblStatus.Text = "สถานะ: กำลังตรวจสอบความยาวเสียงที่แท้จริง (ffprobe)...";
             lblStatus.ForeColor = Color.Blue;
 
             try
             {
-                MediaInfo audioInfo = await Task.Run(() => ProbeMediaInfo(ffmpegPath, txtAudio.Text));
-                double totalDuration = audioInfo.Duration;
+                // Fetch exact duration via ffprobe (with ffmpeg fallback) to prevent Win11 26H2 duration bug
+                double exactDuration = await Task.Run(() => GetExactDuration(ffprobePath, ffmpegPath, txtAudio.Text));
+
+                string vfFilter = $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1";
+                string durationArg = exactDuration > 0
+                    ? $"-t {exactDuration.ToString("0.###", CultureInfo.InvariantCulture)}"
+                    : "-shortest";
+
+                string args = string.Format(
+                    "-y -loop 1 -framerate {0} -i \"{1}\" -i \"{2}\" -c:v libx264 -preset superfast -tune stillimage -vf \"{3}\" -g {4} -bf 0 -crf 28 -pix_fmt yuv420p {5} -movflags +faststart {6} \"{7}\"",
+                    targetFps, txtImage.Text, txtAudio.Text, vfFilter, gopSize, audioCodecArgs, durationArg, txtOutput.Text);
 
                 lblStatus.Text = $"สถานะ: กำลังแปลงไฟล์ ({targetFps}fps)... 0%";
-                var result = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, args, totalDuration, (percent, currentSec) =>
+                var result = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, args, exactDuration, (percent, currentSec) =>
                 {
                     if (!isCancelling)
                     {
-                        UpdateProgressUI(percent, currentSec, totalDuration, $"กำลังแปลงไฟล์ ({targetFps}fps)");
+                        UpdateProgressUI(percent, currentSec, exactDuration, $"กำลังแปลงไฟล์ ({targetFps}fps)");
                     }
                 }));
 
@@ -758,11 +772,14 @@ namespace ImageAudioToVideo
             }
 
             string ffmpegPath = GetFfmpegPath();
+            string ffprobePath = GetFfprobePath();
+
             int width = 1920, height = 1080;
             if (cmbMergeScale.SelectedIndex == 1) { width = 1280; height = 720; }
             else if (cmbMergeScale.SelectedIndex == 2) { width = 854; height = 480; }
 
             int targetFps = (cmbFps2.SelectedIndex == 1) ? 25 : 10;
+            int gopSize = 50;
 
             List<string> videoFiles = lstVideos.Items.Cast<string>().ToList();
 
@@ -780,7 +797,12 @@ namespace ImageAudioToVideo
                 {
                     List<MediaInfo> list = new List<MediaInfo>();
                     foreach (string file in videoFiles)
-                        list.Add(ProbeMediaInfo(ffmpegPath, file));
+                    {
+                        MediaInfo mi = ProbeMediaInfo(ffmpegPath, file);
+                        double exactDur = GetExactDuration(ffprobePath, ffmpegPath, file);
+                        if (exactDur > 0) mi.Duration = exactDur;
+                        list.Add(mi);
+                    }
                     return list;
                 });
 
@@ -845,8 +867,7 @@ namespace ImageAudioToVideo
 
                     filterComplex.Append($"{concatInputs}concat=n={videoFiles.Count}:v=1:a=1[outv][outa]");
 
-                    // Pass -filter_complex directly as argument to avoid script file encoding/BOM error (-1414549496)
-                    string normArgs = $"-y {inputArgs}-filter_complex \"{filterComplex}\" -map \"[outv]\" -map \"[outa]\" -c:v libx264 -preset superfast -tune stillimage -crf 28 -g {targetFps} -c:a aac -b:a 192k -pix_fmt yuv420p -movflags +faststart \"{txtMergeOutput.Text}\"";
+                    string normArgs = $"-y {inputArgs}-filter_complex \"{filterComplex}\" -map \"[outv]\" -map \"[outa]\" -c:v libx264 -preset superfast -tune stillimage -crf 28 -g {gopSize} -bf 0 -c:a aac -b:a 96k -pix_fmt yuv420p -movflags +faststart \"{txtMergeOutput.Text}\"";
 
                     var normResult = await Task.Run(() => RunFFmpegWithProgress(ffmpegPath, normArgs, totalDuration, (percent, currentSec) =>
                     {
@@ -902,6 +923,38 @@ namespace ImageAudioToVideo
         }
 
         // ==================== Media Inspection & FFmpeg Runner ====================
+
+        private double GetExactDuration(string ffprobePath, string ffmpegPath, string filePath)
+        {
+            // 1. Primary: Use ffprobe for exact duration (prevents Win11 26H2 extra frame bug)
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = ffprobePath,
+                    Arguments = $"-v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 \"{filePath}\"",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+
+                using (Process proc = Process.Start(psi))
+                {
+                    string stdout = proc.StandardOutput.ReadToEnd().Trim();
+                    proc.WaitForExit();
+                    if (double.TryParse(stdout, NumberStyles.Any, CultureInfo.InvariantCulture, out double dur) && dur > 0)
+                    {
+                        return dur;
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Fallback: Parse duration from ffmpeg stderr if ffprobe is unavailable
+            MediaInfo info = ProbeMediaInfo(ffmpegPath, filePath);
+            return info.Duration;
+        }
 
         private bool CanUseFastCopy(List<MediaInfo> infos)
         {
@@ -1066,6 +1119,12 @@ namespace ImageAudioToVideo
         {
             string localFfmpeg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
             return File.Exists(localFfmpeg) ? localFfmpeg : "ffmpeg";
+        }
+
+        private string GetFfprobePath()
+        {
+            string localFfprobe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffprobe.exe");
+            return File.Exists(localFfprobe) ? localFfprobe : "ffprobe";
         }
 
         private void SetControlsEnabled(bool enabled)
